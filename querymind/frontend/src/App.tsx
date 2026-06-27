@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { SQLEditor } from './components/SQLEditor'
+import './styles.css'
 
 interface OptimizeResult {
   raw_sql?: string
@@ -10,16 +11,34 @@ interface OptimizeResult {
   explain_before?: string
 }
 
+const MODES = [
+  { id: 'nl'  as const, label: 'Natural Language → SQL' },
+  { id: 'sql' as const, label: 'Optimize Existing SQL'  },
+]
+
+const DEFAULT_SCHEMA = [
+  'CREATE TABLE users (',
+  '  id         UUID PRIMARY KEY,',
+  '  name       TEXT NOT NULL,',
+  '  region     VARCHAR(50)',
+  ');',
+  '',
+  'CREATE TABLE orders (',
+  '  id         UUID PRIMARY KEY,',
+  '  user_id    UUID REFERENCES users(id),',
+  '  total      NUMERIC,',
+  '  created_at TIMESTAMPTZ',
+  ');',
+].join('\n')
+
 export default function App() {
-  const [nlQuery, setNlQuery] = useState('')
-  const [schemaDdl, setSchemaDdl] = useState(
-    `CREATE TABLE users (id UUID PRIMARY KEY, name TEXT, region VARCHAR(50));\nCREATE TABLE orders (id UUID PRIMARY KEY, user_id UUID REFERENCES users(id), total NUMERIC, created_at TIMESTAMPTZ);`
-  )
-  const [sql, setSql] = useState('')
-  const [result, setResult] = useState<OptimizeResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [mode, setMode] = useState<'nl' | 'sql'>('nl')
+  const [mode, setMode]         = useState<'nl' | 'sql'>('nl')
+  const [nlQuery, setNlQuery]   = useState('')
+  const [schema, setSchema]     = useState(DEFAULT_SCHEMA)
+  const [sql, setSql]           = useState('')
+  const [result, setResult]     = useState<OptimizeResult | null>(null)
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState('')
 
   const run = async () => {
     setLoading(true)
@@ -28,7 +47,7 @@ export default function App() {
     try {
       const endpoint = mode === 'nl' ? '/api/nl-to-sql' : '/api/optimize'
       const body = mode === 'nl'
-        ? { nl_query: nlQuery, schema_ddl: schemaDdl, run_explain: false }
+        ? { nl_query: nlQuery, schema_ddl: schema, run_explain: false }
         : { sql, run_explain: false }
 
       const res = await fetch(endpoint, {
@@ -50,99 +69,107 @@ export default function App() {
     }
   }
 
+  const canRun = mode === 'nl' ? nlQuery.trim().length > 0 : sql.trim().length > 0
+
   return (
-    <div className="min-h-screen bg-gray-950 p-6 max-w-5xl mx-auto">
-      <header className="mb-8">
-        <h1 className="text-2xl font-semibold text-green-400 font-mono">QueryMind</h1>
-        <p className="text-gray-500 text-sm mt-1">AI-powered SQL query optimizer</p>
+    <div className="app">
+      {/* Wordmark */}
+      <header>
+        <div className="wordmark">
+          <span className="wordmark__name">QueryMind</span>
+          <span className="wordmark__version">v1.0</span>
+        </div>
+        <p className="tagline">AI-powered SQL query optimizer · GPT-4o + rule-based rewriter</p>
       </header>
 
       {/* Mode tabs */}
-      <div className="flex gap-2 mb-6">
-        {(['nl', 'sql'] as const).map(m => (
+      <nav className="mode-tabs" role="tablist">
+        {MODES.map(m => (
           <button
-            key={m}
-            onClick={() => setMode(m)}
-            className={`px-4 py-1.5 rounded text-sm font-mono transition-colors ${
-              mode === m
-                ? 'bg-green-500/20 text-green-400 border border-green-500/40'
-                : 'text-gray-500 border border-gray-800 hover:border-gray-700'
-            }`}
+            key={m.id}
+            role="tab"
+            aria-selected={mode === m.id}
+            onClick={() => setMode(m.id)}
+            className={`mode-tab${mode === m.id ? ' mode-tab--active' : ''}`}
           >
-            {m === 'nl' ? 'Natural Language → SQL' : 'Optimize Existing SQL'}
+            {m.label}
           </button>
         ))}
-      </div>
+      </nav>
 
-      <div className="space-y-4">
-        {mode === 'nl' && (
+      {/* Form */}
+      <div className="form">
+        {mode === 'nl' ? (
           <>
-            <div>
-              <label className="block text-xs text-gray-500 font-mono mb-1">Natural language query</label>
+            <div className="field">
+              <label className="field__label" htmlFor="nl-query">Natural language query</label>
               <textarea
+                id="nl-query"
+                className="nl-input"
                 value={nlQuery}
                 onChange={e => setNlQuery(e.target.value)}
                 rows={3}
-                placeholder="e.g. Show me the top 10 users by order value in the last 30 days, grouped by region"
-                className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:border-green-500/60 resize-none"
+                placeholder="e.g. Top 10 users by order value in the last 30 days, grouped by region"
               />
             </div>
-            <div>
-              <label className="block text-xs text-gray-500 font-mono mb-1">Schema DDL</label>
-              <SQLEditor value={schemaDdl} onChange={setSchemaDdl} height="120px" />
+            <div className="field">
+              <label className="field__label">Schema DDL</label>
+              <SQLEditor value={schema} onChange={setSchema} height="148px" />
             </div>
           </>
-        )}
-
-        {mode === 'sql' && (
-          <div>
-            <label className="block text-xs text-gray-500 font-mono mb-1">SQL query to optimize</label>
+        ) : (
+          <div className="field">
+            <label className="field__label">SQL query to optimize</label>
             <SQLEditor value={sql} onChange={setSql} height="200px" />
           </div>
         )}
 
         <button
+          className="run-btn"
           onClick={run}
-          disabled={loading || (mode === 'nl' ? !nlQuery.trim() : !sql.trim())}
-          className="px-5 py-2 bg-green-500/20 border border-green-500/40 text-green-400 rounded-lg text-sm font-mono hover:bg-green-500/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          disabled={loading || !canRun}
         >
-          {loading ? 'Running…' : mode === 'nl' ? 'Generate & Optimize →' : 'Optimize →'}
+          {loading && <span className="run-btn__spinner" />}
+          {loading
+            ? 'Running…'
+            : mode === 'nl' ? 'Generate & Optimize →' : 'Optimize →'}
         </button>
 
         {error && (
-          <div className="bg-red-950/50 border border-red-800 rounded-lg px-4 py-3 text-sm text-red-400 font-mono">
+          <div className="error-banner" role="alert">
             {error}
           </div>
         )}
 
         {result && (
-          <div className="space-y-4 pt-2">
+          <div className="results">
             {result.raw_sql && result.raw_sql !== result.optimized_sql && (
-              <div>
-                <p className="text-xs text-gray-500 font-mono mb-1">Generated SQL (before optimization)</p>
-                <SQLEditor value={result.raw_sql} onChange={() => {}} readOnly height="140px" />
+              <div className="result-block">
+                <div className="result-header">
+                  <span className="result-label">Generated SQL</span>
+                </div>
+                <SQLEditor value={result.raw_sql} onChange={() => {}} readOnly height="148px" />
               </div>
             )}
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <p className="text-xs text-gray-500 font-mono">Optimized SQL</p>
+            <div className="result-block">
+              <div className="result-header">
+                <span className="result-label">Optimized SQL</span>
                 {result.estimated_improvement && result.estimated_improvement !== 'N/A' && (
-                  <span className="text-xs font-mono text-green-400 bg-green-500/10 border border-green-500/25 px-2 py-0.5 rounded">
-                    ~{result.estimated_improvement} faster
-                  </span>
+                  <span className="improvement-pill">{result.estimated_improvement} faster</span>
                 )}
               </div>
               <SQLEditor value={result.optimized_sql} onChange={setSql} height="200px" />
             </div>
 
             {result.changes_made?.length > 0 && (
-              <div className="bg-gray-900 border border-gray-800 rounded-lg p-4">
-                <p className="text-xs text-gray-500 font-mono mb-2">Changes applied</p>
-                <ul className="space-y-1">
+              <div className="changes-list">
+                <p className="changes-list__title">Changes applied</p>
+                <ul className="changes-list__items">
                   {result.changes_made.map((c, i) => (
-                    <li key={i} className="text-sm text-gray-300 flex gap-2">
-                      <span className="text-green-500 flex-shrink-0">✓</span>{c}
+                    <li key={i} className="changes-list__item">
+                      <span className="changes-list__check">✓</span>
+                      {c}
                     </li>
                   ))}
                 </ul>
@@ -150,9 +177,9 @@ export default function App() {
             )}
 
             {result.index_suggestions?.length > 0 && (
-              <div className="bg-gray-900 border border-gray-800 rounded-lg p-4">
-                <p className="text-xs text-gray-500 font-mono mb-2">Suggested indexes</p>
-                <pre className="text-xs text-blue-300 font-mono whitespace-pre-wrap">
+              <div className="index-block">
+                <p className="index-block__title">Suggested indexes</p>
+                <pre className="index-block__code">
                   {result.index_suggestions.join('\n')}
                 </pre>
               </div>
